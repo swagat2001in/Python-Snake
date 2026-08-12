@@ -1,0 +1,2 @@
+# pygame-ce is API-compatible with pygame and ships wheels for Python 3.14+
+pygame-ce>=2.5
