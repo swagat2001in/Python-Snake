@@ -1,0 +1,281 @@
+<mxfile host="Electron" agent="Cursor" pages="2">
+  <diagram id="static-view" name="Static View">
+    <mxGraphModel dx="1414" dy="841" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1200" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title1" parent="1" style="text;html=1;fontSize=20;fontStyle=1;align=center;" value="snake_game.py — Static Architecture" vertex="1">
+          <mxGeometry height="40" width="500" x="400" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_pygame" parent="1" style="shape=component;align=left;spacingLeft=10;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="pygame&#xa;(display, events, draw, clock, font, image)" vertex="1">
+          <mxGeometry height="70" width="200" x="40" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="ext_asset" parent="1" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;align=left;spacingLeft=8;" value="assets/menu_bg.png" vertex="1">
+          <mxGeometry height="50" width="200" x="40" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="module" parent="1" style="swimlane;startSize=30;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontStyle=1;" value="snake_game.py" vertex="1">
+          <mxGeometry height="700" width="1140" x="280" y="70" as="geometry" />
+        </mxCell>
+        <mxCell id="main" parent="module" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" value="main()&#xa;init pygame, load assets, game loop" vertex="1">
+          <mxGeometry height="60" width="200" x="30" y="50" as="geometry" />
+        </mxCell>
+        <mxCell id="const_box" parent="module" style="swimlane;startSize=24;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" value="Constants / Config" vertex="1">
+          <mxGeometry height="200" width="260" x="30" y="130" as="geometry" />
+        </mxCell>
+        <mxCell id="const_grid" parent="const_box" style="text;html=1;align=left;spacingLeft=6;" value="Grid: CELL, COLS, ROWS, WIDTH, HEIGHT, FPS" vertex="1">
+          <mxGeometry height="30" width="240" x="10" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="const_modes" parent="const_box" style="text;html=1;align=left;spacingLeft=6;" value="Modes: MENU, PLAYING, PAUSED, GAME_OVER" vertex="1">
+          <mxGeometry height="30" width="240" x="10" y="55" as="geometry" />
+        </mxCell>
+        <mxCell id="const_colors" parent="const_box" style="text;html=1;align=left;spacingLeft=6;" value="Colors, FRUIT_KINDS, FRUIT_COLORS" vertex="1">
+          <mxGeometry height="30" width="240" x="10" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="const_dir" parent="const_box" style="text;html=1;align=left;spacingLeft=6;" value="Directions: UP/DOWN/LEFT/RIGHT, KEY_TO_DIR, OPPOSITE" vertex="1">
+          <mxGeometry height="30" width="240" x="10" y="105" as="geometry" />
+        </mxCell>
+        <mxCell id="const_paths" parent="const_box" style="text;html=1;align=left;spacingLeft=6;" value="ASSETS_DIR, MENU_BG_PATH" vertex="1">
+          <mxGeometry height="30" width="240" x="10" y="130" as="geometry" />
+        </mxCell>
+        <mxCell id="state_box" parent="module" style="swimlane;startSize=24;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" value="Game State (dict)" vertex="1">
+          <mxGeometry height="200" width="280" x="320" y="130" as="geometry" />
+        </mxCell>
+        <mxCell id="state_fields" parent="state_box" style="text;html=1;align=left;spacingLeft=8;fontFamily=Courier New;" value="mode: str&#xa;snake: list[(x,y)]  # head at index 0&#xa;direction: (dx, dy)&#xa;pending_direction: (dx, dy)&#xa;food: (x, y)&#xa;fruit_kind: str&#xa;score: int" vertex="1">
+          <mxGeometry height="160" width="260" x="10" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="logic_box" parent="module" style="swimlane;startSize=24;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="Game Logic" vertex="1">
+          <mxGeometry height="200" width="400" x="30" y="360" as="geometry" />
+        </mxCell>
+        <mxCell id="new_app" parent="logic_box" style="rounded=1;html=1;" value="new_app_state()" vertex="1">
+          <mxGeometry height="40" width="110" x="15" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="reset" parent="logic_box" style="rounded=1;html=1;" value="reset_game()" vertex="1">
+          <mxGeometry height="40" width="110" x="130" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="spawn" parent="logic_box" style="rounded=1;html=1;" value="spawn_food()&#xa;pick_fruit_kind()" vertex="1">
+          <mxGeometry height="40" width="130" x="245" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="input" parent="logic_box" style="rounded=1;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" value="handle_input(state, event)&#xa;→ bool (quit?)" vertex="1">
+          <mxGeometry height="50" width="180" x="15" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="update" parent="logic_box" style="rounded=1;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" value="update(state)&#xa;wrap walls, self-collision, eat fruit" vertex="1">
+          <mxGeometry height="50" width="180" x="210" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="utils" parent="logic_box" style="rounded=1;html=1;dashed=1;" value="cell_center(), _segments_adjacent()" vertex="1">
+          <mxGeometry height="35" width="200" x="15" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="render_box" parent="module" style="swimlane;startSize=24;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" value="Rendering" vertex="1">
+          <mxGeometry height="300" width="570" x="520" y="360" as="geometry" />
+        </mxCell>
+        <mxCell id="draw_main" parent="render_box" style="rounded=1;html=1;fontStyle=1;" value="draw()" vertex="1">
+          <mxGeometry height="40" width="80" x="15" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="draw_menu" parent="render_box" style="rounded=1;html=1;" value="draw_menu()" vertex="1">
+          <mxGeometry height="40" width="100" x="190" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="draw_play" parent="render_box" style="rounded=1;html=1;" value="draw_playfield()" vertex="1">
+          <mxGeometry height="40" width="110" x="210" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="load_bg" parent="render_box" style="rounded=1;html=1;" value="load_menu_background()" vertex="1">
+          <mxGeometry height="40" width="160" x="400" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="draw_snake" parent="render_box" style="rounded=1;html=1;" value="draw_snake()" vertex="1">
+          <mxGeometry height="40" width="100" x="110" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="draw_food" parent="render_box" style="rounded=1;html=1;" value="draw_food()" vertex="1">
+          <mxGeometry height="40" width="100" x="320" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="draw_overlay" parent="render_box" style="rounded=1;html=1;" value="draw_overlay_message()" vertex="1">
+          <mxGeometry height="40" width="160" x="370" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="blit" parent="render_box" style="rounded=1;html=1;dashed=1;" value="_blit_centered()" vertex="1">
+          <mxGeometry height="35" width="120" x="15" y="155" as="geometry" />
+        </mxCell>
+        <mxCell id="e_main_input" edge="1" parent="module" source="main" style="endArrow=classic;html=1;" target="input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_main_update" edge="1" parent="module" source="main" style="endArrow=classic;html=1;" target="update">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_main_draw" edge="1" parent="module" source="main" style="endArrow=classic;html=1;" target="draw_main">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_draw_menu" edge="1" parent="module" source="draw_main" style="endArrow=classic;html=1;" target="draw_menu">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_draw_play" edge="1" parent="module" source="draw_main" style="endArrow=classic;html=1;" target="draw_play">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_play_snake" edge="1" parent="module" source="draw_play" style="endArrow=classic;html=1;" target="draw_snake">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_play_food" edge="1" parent="module" source="draw_play" style="endArrow=classic;html=1;" target="draw_food">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_reset_spawn" edge="1" parent="module" source="reset" style="endArrow=classic;html=1;" target="spawn">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_update_spawn" edge="1" parent="module" source="update" style="endArrow=classic;dashed=1;html=1;" target="spawn">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_state_logic" edge="1" parent="module" source="logic_box" style="endArrow=open;dashed=1;html=1;" target="state_box" value="reads/writes">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pygame_main" edge="1" parent="1" source="ext_pygame" style="endArrow=classic;html=1;" target="main">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_asset_load" edge="1" parent="1" source="ext_asset" style="endArrow=classic;html=1;" target="load_bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="dynamic-view" name="Dynamic View">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1200" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="dtitle" value="snake_game.py — Dynamic View (Runtime)" style="text;html=1;fontSize=20;fontStyle=1;align=center;" vertex="1" parent="1">
+          <mxGeometry x="400" y="20" width="500" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="start" value="Start" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="60" y="80" width="80" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="init" value="pygame.init()&#xa;set_mode(800×600)&#xa;load_menu_background()&#xa;state = new_app_state()&#xa;mode = MENU" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="180" y="70" width="200" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="loop" value="while running" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="420" y="80" width="140" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="events" value="for event in&#xa;pygame.event.get()" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="600" y="75" width="150" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="handle" value="handle_input(state, event)&#xa;QUIT / Q / Esc → running=False&#xa;mode-specific keys" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="780" y="65" width="220" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="upd" value="update(state)&#xa;(only if mode == PLAYING)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="600" y="180" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="draw" value="draw(screen, fonts, state, menu_bg)&#xa;pygame.display.flip()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="820" y="180" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="tick" value="clock.tick(FPS=12)" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="180" width="140" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="upd_box" value="update() sequence" style="swimlane;startSize=24;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="60" y="280" width="520" height="220" as="geometry" />
+        </mxCell>
+        <mxCell id="u1" value="1. direction ← pending_direction" style="text;html=1;align=left;spacingLeft=8;" vertex="1" parent="upd_box">
+          <mxGeometry x="15" y="35" width="480" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="u2" value="2. new_head = (head + dir) % COLS/ROWS  [wall wrap]" style="text;html=1;align=left;spacingLeft=8;" vertex="1" parent="upd_box">
+          <mxGeometry x="15" y="65" width="480" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="u3" value="3. if new_head in snake → mode = GAME_OVER" style="text;html=1;align=left;spacingLeft=8;" vertex="1" parent="upd_box">
+          <mxGeometry x="15" y="95" width="480" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="u4" value="4. insert new_head at index 0" style="text;html=1;align=left;spacingLeft=8;" vertex="1" parent="upd_box">
+          <mxGeometry x="15" y="125" width="480" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="u5" value="5. if ate food: score++, spawn_food(exclude_kind)  else: pop tail" style="text;html=1;align=left;spacingLeft=8;" vertex="1" parent="upd_box">
+          <mxGeometry x="15" y="155" width="480" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="u6" value="6. next fruit_kind ≠ previous fruit_kind" style="text;html=1;align=left;spacingLeft=8;" vertex="1" parent="upd_box">
+          <mxGeometry x="15" y="175" width="480" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="sm_box" value="Mode State Machine" style="swimlane;startSize=24;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="620" y="280" width="520" height="320" as="geometry" />
+        </mxCell>
+        <mxCell id="menu" value="MENU" style="ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="sm_box">
+          <mxGeometry x="40" y="50" width="100" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="playing" value="PLAYING" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="sm_box">
+          <mxGeometry x="200" y="50" width="100" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="paused" value="PAUSED" style="ellipse;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="sm_box">
+          <mxGeometry x="360" y="50" width="100" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="over" value="GAME_OVER" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="sm_box">
+          <mxGeometry x="200" y="180" width="100" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t1" value="Enter/Space" style="endArrow=classic;html=1;" edge="1" parent="sm_box" source="menu" target="playing">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" value="P / Esc" style="endArrow=classic;html=1;" edge="1" parent="sm_box" source="playing" target="paused">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" value="P/Esc/Space" style="endArrow=classic;html=1;" edge="1" parent="sm_box" source="paused" target="playing">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t4" value="M" style="endArrow=classic;html=1;" edge="1" parent="sm_box" source="paused" target="menu">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t5" value="self collision" style="endArrow=classic;html=1;" edge="1" parent="sm_box" source="playing" target="over">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t6" value="R" style="endArrow=classic;html=1;" edge="1" parent="sm_box" source="over" target="playing">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t7" value="M" style="endArrow=classic;html=1;" edge="1" parent="sm_box" source="over" target="menu">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sm_note" value="Wall hit → wrap (no death)&#xa;Only self-collision ends game" style="text;html=1;align=left;spacingLeft=8;fontStyle=2;" vertex="1" parent="sm_box">
+          <mxGeometry x="40" y="250" width="400" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="draw_box" value="draw() branches by mode" style="swimlane;startSize=24;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="60" y="530" width="1040" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="dm" value="MENU → draw_menu(bg image + panel)" style="rounded=1;html=1;" vertex="1" parent="draw_box">
+          <mxGeometry x="20" y="40" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="dp" value="PLAYING → draw_playfield + score" style="rounded=1;html=1;" vertex="1" parent="draw_box">
+          <mxGeometry x="260" y="40" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="dpp" value="PAUSED → playfield + overlay" style="rounded=1;html=1;" vertex="1" parent="draw_box">
+          <mxGeometry x="520" y="40" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="dgo" value="GAME_OVER → playfield + overlay" style="rounded=1;html=1;" vertex="1" parent="draw_box">
+          <mxGeometry x="760" y="40" width="220" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="end" value="pygame.quit()&#xa;sys.exit(0)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="80" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="de1" style="endArrow=classic;html=1;" edge="1" parent="1" source="start" target="init">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de2" style="endArrow=classic;html=1;" edge="1" parent="1" source="init" target="loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de3" style="endArrow=classic;html=1;" edge="1" parent="1" source="loop" target="events">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de4" style="endArrow=classic;html=1;" edge="1" parent="1" source="events" target="handle">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de5" style="endArrow=classic;html=1;" edge="1" parent="1" source="handle" target="upd">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de6" style="endArrow=classic;html=1;" edge="1" parent="1" source="upd" target="draw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de7" style="endArrow=classic;html=1;" edge="1" parent="1" source="draw" target="tick">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de8" style="endArrow=classic;html=1;" edge="1" parent="1" source="tick" target="loop">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1110" y="280" />
+              <mxPoint x="490" y="280" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="de9" value="quit" style="endArrow=classic;html=1;" edge="1" parent="1" source="handle" target="end">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="de10" style="endArrow=classic;dashed=1;html=1;" edge="1" parent="1" source="upd" target="upd_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
