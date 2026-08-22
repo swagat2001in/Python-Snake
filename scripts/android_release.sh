@@ -3,11 +3,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if grep -Eiq '^[[:space:]]*android\.(keystore|keyalias)_passwd[[:space:]]*=' buildozer.spec; then
+  echo "Refusing to build: signing passwords must not be stored in buildozer.spec."
+  echo "Export P4A_RELEASE_KEYSTORE_PASSWD and P4A_RELEASE_KEYALIAS_PASSWD instead."
+  exit 1
+fi
+
 if [[ ! -f "$HOME/.keystore/pythonsnake-upload.keystore" ]]; then
   echo "Create an upload keystore first (once):"
   echo "  mkdir -p ~/.keystore"
   echo "  keytool -genkey -v -keystore ~/.keystore/pythonsnake-upload.keystore -alias upload -keyalg RSA -keysize 2048 -validity 10000"
-  echo "Then set in buildozer.spec:"
+  echo "Passwords: export P4A_RELEASE_KEYSTORE_PASSWD and P4A_RELEASE_KEYALIAS_PASSWD"
+  echo "(do not write them into buildozer.spec)."
+  echo "Optional path/alias in buildozer.spec:"
   echo "  android.keystore = ~/.keystore/pythonsnake-upload.keystore"
   echo "  android.keystore_alias = upload"
   exit 1

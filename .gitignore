@@ -16,4 +16,9 @@ bin/
 *.aab
 *.keystore
 *.jks
+*.p12
+*.pem
+google-services.json
+play-*.json
+*credentials*.json
 Arch/.$*

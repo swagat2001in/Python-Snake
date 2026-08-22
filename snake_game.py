@@ -8,7 +8,6 @@ import math
 import os
 import random
 import sys
-import wave
 from pathlib import Path
 
 import pygame
@@ -42,6 +41,10 @@ SAT_BOOST_MS = 600
 RGB_SPLIT_MS = 90
 SCREEN_FLASH_MS = 55
 COMBO_BANNER_MS = 550
+MAX_PARTICLES = 220
+MAX_RINGS = 24
+MAX_BLASTS = 16
+MAX_POPUPS = 12
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 MENU_BG_PATH = ASSETS_DIR / "menu_bg.png"
 SFX_DIR = ASSETS_DIR / "sfx"
@@ -147,30 +150,33 @@ def _tone_samples(freq: float, ms: int, volume: float = 0.35) -> array.array:
     return samples
 
 
-def _write_wav(path: Path, samples: array.array) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(path), "w") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(SAMPLE_RATE)
-        wav.writeframes(samples.tobytes())
+def _sound_from_tone(freq: float, ms: int, volume: float) -> pygame.mixer.Sound | None:
+    try:
+        return pygame.mixer.Sound(buffer=_tone_samples(freq, ms, volume).tobytes())
+    except pygame.error:
+        return None
 
 
-def ensure_default_sfx() -> None:
-    """Write tiny procedural SFX if the files are missing."""
-    specs = {
-        "eat.wav": (880, 90, 0.4),
-        "death.wav": (140, 280, 0.45),
-        "ui.wav": (520, 70, 0.3),
-        "pause.wav": (330, 120, 0.3),
-    }
-    for name, (freq, ms, vol) in specs.items():
-        path = SFX_DIR / name
-        if not path.is_file():
-            _write_wav(path, _tone_samples(freq, ms, vol))
+def _fruit_colors(kind: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    return FRUIT_COLORS.get(kind, FRUIT_COLORS["apple"])
+
+
+def _trim_fx(items: list, limit: int) -> None:
+    extra = len(items) - limit
+    if extra > 0:
+        del items[:extra]
 
 
 class Audio:
+    """Load packaged WAV files when present; otherwise synthesize in memory (no disk writes)."""
+
+    _GENERATED = {
+        "eat": (880, 90, 0.4),
+        "death": (140, 280, 0.45),
+        "ui": (520, 70, 0.3),
+        "pause": (330, 120, 0.3),
+    }
+
     def __init__(self) -> None:
         self.sounds: dict[str, pygame.mixer.Sound] = {}
         self.ready = False
@@ -179,14 +185,17 @@ class Audio:
         except pygame.error:
             return
         self.ready = True
-        for name in ("eat", "death", "ui", "pause"):
+        for name, spec in self._GENERATED.items():
             path = SFX_DIR / f"{name}.wav"
-            if not path.is_file():
-                continue
-            try:
-                self.sounds[name] = pygame.mixer.Sound(str(path))
-            except pygame.error:
-                continue
+            if path.is_file():
+                try:
+                    self.sounds[name] = pygame.mixer.Sound(str(path))
+                    continue
+                except pygame.error:
+                    pass
+            generated = _sound_from_tone(*spec)
+            if generated is not None:
+                self.sounds[name] = generated
 
     def play(self, name: str, muted: bool, pitch: float = 1.0) -> None:
         if muted or not self.ready:
@@ -479,7 +488,7 @@ def _ensure_trail(state: dict) -> pygame.Surface:
 
 def _spawn_eat_fx(state: dict, cell: tuple[int, int], kind: str) -> None:
     cx, cy = cell_center(*cell)
-    body, highlight = FRUIT_COLORS[kind]
+    body, highlight = _fruit_colors(kind)
     flash = (255, 250, 210)
     ember = (255, 160, 40)
 
@@ -579,6 +588,10 @@ def _spawn_eat_fx(state: dict, cell: tuple[int, int], kind: str) -> None:
     if state["combo"] > 0 and state["combo"] % 5 == 0:
         state["screen_flash_ms"] = SCREEN_FLASH_MS
         state["shake"] = min(SHAKE_CAP, state["shake"] + 5)
+    _trim_fx(state["particles"], MAX_PARTICLES)
+    _trim_fx(state["rings"], MAX_RINGS)
+    _trim_fx(state["blasts"], MAX_BLASTS)
+    _trim_fx(state["popups"], MAX_POPUPS)
 
 
 def _begin_death(state: dict) -> None:
@@ -733,7 +746,7 @@ def draw_food(screen: pygame.Surface, food: tuple[int, int], kind: str, pulse: f
     cx, cy = cell_center(*food)
     scale = 1.0 + 0.12 * pulse
     r = max(3, int((CELL // 2 - 2) * scale))
-    body, highlight = FRUIT_COLORS[kind]
+    body, highlight = _fruit_colors(kind)
     if flash:
         body = (255, 255, 255)
         highlight = (255, 255, 230)
@@ -1159,7 +1172,6 @@ def main() -> None:
     else:
         screen = pygame.display.set_mode((800, 600), pygame.RESIZABLE)
     configure_layout(*screen.get_size())
-    ensure_default_sfx()
     audio = Audio()
     playfield = pygame.Surface((WIDTH, HEIGHT))
     clock = pygame.time.Clock()
