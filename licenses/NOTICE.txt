@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-pygame
+This Android build may bundle pygame (LGPL). See https://github.com/pygame/pygame
+and include pygame license texts with distribution. python-for-android / Buildozer
+are used only as build tools.

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import array
+import colorsys
 import math
+import os
 import random
 import sys
 import wave
@@ -17,15 +19,29 @@ COLS = 40
 ROWS = 30
 WIDTH = COLS * CELL
 HEIGHT = ROWS * CELL
+SCREEN_W = WIDTH
+SCREEN_H = HEIGHT
+OFFSET_X = 0
+OFFSET_Y = 0
+HUD_H = 36
+SWIPE_THRESHOLD = 36
 RENDER_FPS = 60
 STEP_HZ = 12
 STEP_MS = 1000.0 / STEP_HZ
 INITIAL_LENGTH = 4
 TURN_QUEUE_MAX = 2
-DEATH_FREEZE_MS = 300
+DEATH_FREEZE_MS = 450
 SHAKE_START = 8.0
 SHAKE_DECAY = 0.88
-PARTICLE_COUNT = 10
+SHAKE_CAP = 14.0
+PARTICLE_COUNT = 14
+SHARD_COUNT = 28
+STREAK_COUNT = 16
+COMBO_WINDOW_MS = 2500
+SAT_BOOST_MS = 600
+RGB_SPLIT_MS = 90
+SCREEN_FLASH_MS = 55
+COMBO_BANNER_MS = 550
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 MENU_BG_PATH = ASSETS_DIR / "menu_bg.png"
 SFX_DIR = ASSETS_DIR / "sfx"
@@ -82,6 +98,24 @@ KEY_TO_DIR = {
     pygame.K_RIGHT: RIGHT,
     pygame.K_d: RIGHT,
 }
+
+
+def is_android() -> bool:
+    return "ANDROID_ARGUMENT" in os.environ or sys.platform.startswith("android")
+
+
+def configure_layout(screen_w: int, screen_h: int) -> None:
+    """Fit the 40x30 grid into the screen, letterboxed under a HUD."""
+    global CELL, WIDTH, HEIGHT, SCREEN_W, SCREEN_H, OFFSET_X, OFFSET_Y, HUD_H, SWIPE_THRESHOLD
+    SCREEN_W, SCREEN_H = max(320, screen_w), max(240, screen_h)
+    HUD_H = max(40, SCREEN_H // 14)
+    usable_h = max(80, SCREEN_H - HUD_H)
+    CELL = max(8, min(SCREEN_W // COLS, usable_h // ROWS))
+    WIDTH = COLS * CELL
+    HEIGHT = ROWS * CELL
+    OFFSET_X = (SCREEN_W - WIDTH) // 2
+    OFFSET_Y = HUD_H + (usable_h - HEIGHT) // 2
+    SWIPE_THRESHOLD = max(28, CELL * 1.6)
 
 
 def cell_center(gx: int, gy: int) -> tuple[float, float]:
@@ -191,6 +225,18 @@ def reset_game() -> dict:
         "death_freeze_ms": 0.0,
         "fruit_flash_ms": 0.0,
         "dying": False,
+        "swipe_start": None,
+        "combo": 0,
+        "combo_ms": 0.0,
+        "sat_boost_ms": 0.0,
+        "combo_banner_ms": 0.0,
+        "rings": [],
+        "blasts": [],
+        "rgb_split_ms": 0.0,
+        "rgb_split_cell": None,
+        "screen_flash_ms": 0.0,
+        "death_streaks": [],
+        "trail_surf": None,
     }
 
 
@@ -228,31 +274,157 @@ def _enqueue_turn(state: dict, new_dir: tuple[int, int]) -> None:
         queue.append(new_dir)
 
 
+def _pause_game(state: dict) -> None:
+    if state["mode"] == PLAYING and not state.get("dying"):
+        state["mode"] = PAUSED
+        _play(state, "pause")
+
+
+def apply_button(state: dict, action: str) -> bool:
+    """Apply a UI action. Returns False to quit."""
+    if action == "start":
+        _play(state, "ui")
+        _preserve_and_reset(state)
+    elif action == "pause":
+        _pause_game(state)
+    elif action == "resume":
+        state["mode"] = PLAYING
+        _play(state, "ui")
+    elif action == "menu":
+        state["mode"] = MENU
+    elif action == "restart":
+        _play(state, "ui")
+        _preserve_and_reset(state)
+    elif action == "mute":
+        state["muted"] = not state.get("muted", False)
+    elif action == "quit":
+        return False
+    return True
+
+
+def _button_row(labels: list[tuple[str, str]], y: int, width: int = 200, height: int = 44) -> dict[str, pygame.Rect]:
+    gap = 12
+    total = len(labels) * width + (len(labels) - 1) * gap
+    x0 = (SCREEN_W - total) // 2
+    rects: dict[str, pygame.Rect] = {}
+    for i, (action, _label) in enumerate(labels):
+        rects[action] = pygame.Rect(x0 + i * (width + gap), y, width, height)
+    return rects
+
+
+def ui_buttons(state: dict) -> list[tuple[str, str, pygame.Rect]]:
+    """Visible tappable buttons for the current mode (action, label, rect)."""
+    mode = state["mode"]
+    mute = "Unmute" if state.get("muted") else "Mute"
+    items: list[tuple[str, str, pygame.Rect]] = []
+    if mode == MENU:
+        specs = [("start", "Start"), ("mute", mute), ("quit", "Quit")]
+        rects = _button_row(specs, SCREEN_H // 2 + 70, width=140, height=48)
+        items = [(a, lab, rects[a]) for a, lab in specs]
+    elif mode == PLAYING:
+        items.append(("pause", "Pause", pygame.Rect(SCREEN_W - 108, 6, 96, HUD_H - 12)))
+    elif mode == PAUSED:
+        specs = [("resume", "Resume"), ("menu", "Menu"), ("mute", mute)]
+        rects = _button_row(specs, SCREEN_H // 2 + 70, width=140, height=48)
+        items = [(a, lab, rects[a]) for a, lab in specs]
+    elif mode == GAME_OVER:
+        specs = [("restart", "Restart"), ("menu", "Menu")]
+        rects = _button_row(specs, SCREEN_H // 2 + 70, width=160, height=48)
+        items = [(a, lab, rects[a]) for a, lab in specs]
+    return items
+
+
+def hit_button(state: dict, pos: tuple[int, int]) -> str | None:
+    for action, _label, rect in ui_buttons(state):
+        if rect.collidepoint(pos):
+            return action
+    return None
+
+
+def _pointer_pos(event: pygame.event.Event) -> tuple[int, int] | None:
+    if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+        return event.pos
+    if event.type in (pygame.FINGERDOWN, pygame.FINGERUP):
+        return int(event.x * SCREEN_W), int(event.y * SCREEN_H)
+    return None
+
+
+def _swipe_direction(start: tuple[int, int], end: tuple[int, int]) -> tuple[int, int] | None:
+    dx = end[0] - start[0]
+    dy = end[1] - start[1]
+    if max(abs(dx), abs(dy)) < SWIPE_THRESHOLD:
+        return None
+    if abs(dx) > abs(dy):
+        return RIGHT if dx > 0 else LEFT
+    return DOWN if dy > 0 else UP
+
+
 def handle_input(state: dict, event: pygame.event.Event) -> bool:
     """Handle input for the current mode. Returns False to quit the app."""
     if event.type == pygame.QUIT:
         return False
+
+    background = getattr(pygame, "APP_WILLENTERBACKGROUND", None)
+    if background is not None and event.type == background:
+        _pause_game(state)
+        return True
+
+    if event.type == pygame.VIDEORESIZE and not is_android():
+        configure_layout(event.w, event.h)
+        state["needs_resize"] = True
+        return True
+
+    if event.type == pygame.MOUSEBUTTONDOWN and getattr(event, "button", 1) != 1:
+        return True
+    if event.type in (pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
+        pos = _pointer_pos(event)
+        if pos is None:
+            return True
+        action = hit_button(state, pos)
+        if action:
+            return apply_button(state, action)
+        if state["mode"] == PLAYING:
+            state["swipe_start"] = pos
+        return True
+
+    if event.type in (pygame.MOUSEBUTTONUP, pygame.FINGERUP):
+        pos = _pointer_pos(event)
+        start = state.get("swipe_start")
+        state["swipe_start"] = None
+        if pos is not None and start is not None and state["mode"] == PLAYING:
+            direction = _swipe_direction(start, pos)
+            if direction is not None:
+                _enqueue_turn(state, direction)
+        return True
+
     if event.type != pygame.KEYDOWN:
         return True
 
+    ac_back = getattr(pygame, "K_AC_BACK", None)
+    if event.key == ac_back or (event.key in (pygame.K_ESCAPE,) and is_android()):
+        if state["mode"] == PLAYING:
+            _pause_game(state)
+            return True
+        if state["mode"] == PAUSED:
+            state["mode"] = MENU
+            return True
+        return False
+
     if event.key == pygame.K_f:
-        state["muted"] = not state.get("muted", False)
-        return True
+        return apply_button(state, "mute")
 
     mode = state["mode"]
 
     if mode == MENU:
         if event.key in (pygame.K_RETURN, pygame.K_SPACE):
-            _play(state, "ui")
-            _preserve_and_reset(state)
-        elif event.key in (pygame.K_ESCAPE, pygame.K_q):
+            return apply_button(state, "start")
+        if event.key in (pygame.K_ESCAPE, pygame.K_q):
             return False
         return True
 
     if mode == PLAYING:
         if event.key in (pygame.K_p, pygame.K_ESCAPE):
-            state["mode"] = PAUSED
-            _play(state, "pause")
+            _pause_game(state)
             return True
         if event.key == pygame.K_q:
             return False
@@ -263,46 +435,150 @@ def handle_input(state: dict, event: pygame.event.Event) -> bool:
 
     if mode == PAUSED:
         if event.key in (pygame.K_p, pygame.K_ESCAPE, pygame.K_SPACE):
-            state["mode"] = PLAYING
-            _play(state, "ui")
-        elif event.key == pygame.K_m:
-            state["mode"] = MENU
-        elif event.key == pygame.K_q:
+            return apply_button(state, "resume")
+        if event.key == pygame.K_m:
+            return apply_button(state, "menu")
+        if event.key == pygame.K_q:
             return False
         return True
 
     if mode == GAME_OVER:
         if event.key == pygame.K_r:
-            _play(state, "ui")
-            _preserve_and_reset(state)
-        elif event.key == pygame.K_m:
-            state["mode"] = MENU
-        elif event.key in (pygame.K_ESCAPE, pygame.K_q):
+            return apply_button(state, "restart")
+        if event.key == pygame.K_m:
+            return apply_button(state, "menu")
+        if event.key in (pygame.K_ESCAPE, pygame.K_q):
             return False
         return True
 
     return True
 
 
+def _hsv(hue: float, sat: float, val: float) -> tuple[int, int, int]:
+    r, g, b = colorsys.hsv_to_rgb(hue % 1.0, max(0.0, min(1.0, sat)), max(0.0, min(1.0, val)))
+    return int(r * 255), int(g * 255), int(b * 255)
+
+
+def _segment_hue_colors(
+    index: int, now_ms: int, sat: float
+) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+    hue = (index * 0.08 + now_ms / 1600.0) % 1.0
+    body = _hsv(hue, sat, 0.92)
+    dark = _hsv(hue, min(1.0, sat + 0.15), 0.45)
+    belly = _hsv(hue, max(0.2, sat - 0.25), 1.0)
+    return body, dark, belly
+
+
+def _ensure_trail(state: dict) -> pygame.Surface:
+    surf = state.get("trail_surf")
+    if surf is None or surf.get_size() != (WIDTH, HEIGHT):
+        surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        state["trail_surf"] = surf
+    return surf
+
+
 def _spawn_eat_fx(state: dict, cell: tuple[int, int], kind: str) -> None:
     cx, cy = cell_center(*cell)
     body, highlight = FRUIT_COLORS[kind]
+    flash = (255, 250, 210)
+    ember = (255, 160, 40)
+
+    # Core fireball
+    state.setdefault("blasts", []).append(
+        {"x": cx, "y": cy, "life": 0.22, "max_life": 0.22, "color": flash}
+    )
+    state["blasts"].append(
+        {"x": cx, "y": cy, "life": 0.38, "max_life": 0.38, "color": body}
+    )
+
+    # Shockwaves
+    for delay_life, speed in ((0.42, 280), (0.32, 360), (0.22, 420)):
+        state["rings"].append(
+            {
+                "x": cx,
+                "y": cy,
+                "r": 4.0,
+                "life": delay_life,
+                "max_life": delay_life,
+                "speed": speed,
+                "color": highlight if delay_life < 0.35 else body,
+            }
+        )
+
+    # Sparks (light gravity)
     for _ in range(PARTICLE_COUNT):
         ang = random.uniform(0, math.tau)
-        speed = random.uniform(40, 140)
+        speed = random.uniform(80, 200)
         state["particles"].append(
             {
                 "x": cx,
                 "y": cy,
                 "vx": math.cos(ang) * speed,
                 "vy": math.sin(ang) * speed,
-                "life": random.uniform(0.28, 0.5),
-                "max_life": 0.5,
-                "color": body if random.random() < 0.7 else highlight,
+                "life": random.uniform(0.25, 0.45),
+                "max_life": 0.45,
+                "size": random.randint(3, 5),
+                "kind": "spark",
+                "grav": 60,
+                "color": flash if random.random() < 0.35 else body,
             }
         )
+
+    # Fast debris shards (no gravity — blast outward)
+    for _ in range(SHARD_COUNT):
+        ang = random.uniform(0, math.tau)
+        speed = random.uniform(160, 420)
+        state["particles"].append(
+            {
+                "x": cx,
+                "y": cy,
+                "vx": math.cos(ang) * speed,
+                "vy": math.sin(ang) * speed,
+                "life": random.uniform(0.28, 0.55),
+                "max_life": 0.55,
+                "size": random.randint(6, 12),
+                "kind": "shard",
+                "grav": 0,
+                "color": random.choice((body, highlight, ember, flash)),
+            }
+        )
+
+    # Radial streaks
+    for i in range(STREAK_COUNT):
+        ang = i * (math.tau / STREAK_COUNT) + random.uniform(-0.08, 0.08)
+        state["particles"].append(
+            {
+                "x": cx,
+                "y": cy,
+                "vx": math.cos(ang) * 380,
+                "vy": math.sin(ang) * 380,
+                "life": random.uniform(0.12, 0.22),
+                "max_life": 0.22,
+                "size": 10,
+                "kind": "streak",
+                "grav": 0,
+                "ang": ang,
+                "color": flash,
+            }
+        )
+
     state["popups"].append({"x": cx, "y": cy, "life": 0.7, "text": "+1"})
-    state["fruit_flash_ms"] = 80
+    state["fruit_flash_ms"] = 120
+    state["rgb_split_ms"] = RGB_SPLIT_MS
+    state["rgb_split_cell"] = cell
+    state["shake"] = min(SHAKE_CAP, max(state.get("shake", 0.0), 5.0))
+
+    if state.get("combo_ms", 0) > 0:
+        state["combo"] = state.get("combo", 0) + 1
+    else:
+        state["combo"] = 1
+    state["combo_ms"] = COMBO_WINDOW_MS
+    state["sat_boost_ms"] = SAT_BOOST_MS
+    if state["combo"] >= 2:
+        state["combo_banner_ms"] = COMBO_BANNER_MS
+    if state["combo"] > 0 and state["combo"] % 5 == 0:
+        state["screen_flash_ms"] = SCREEN_FLASH_MS
+        state["shake"] = min(SHAKE_CAP, state["shake"] + 5)
 
 
 def _begin_death(state: dict) -> None:
@@ -310,6 +586,13 @@ def _begin_death(state: dict) -> None:
     state["death_freeze_ms"] = DEATH_FREEZE_MS
     state["shake"] = SHAKE_START
     state["high_score"] = max(state.get("high_score", 0), state["score"])
+    hx, hy = cell_center(*state["snake"][0])
+    state["death_streaks"] = []
+    for i in range(12):
+        ang = i * (math.tau / 12) + random.uniform(-0.15, 0.15)
+        state["death_streaks"].append(
+            {"x": hx, "y": hy, "ang": ang, "life": 0.4, "max_life": 0.4}
+        )
     _play(state, "death")
 
 
@@ -351,8 +634,11 @@ def update_fx(state: dict, dt_ms: float) -> None:
     state["shake"] *= SHAKE_DECAY
     if state["shake"] < 0.4:
         state["shake"] = 0.0
-    if state["fruit_flash_ms"] > 0:
-        state["fruit_flash_ms"] = max(0.0, state["fruit_flash_ms"] - dt_ms)
+    for key in ("fruit_flash_ms", "rgb_split_ms", "screen_flash_ms", "combo_banner_ms", "sat_boost_ms", "combo_ms"):
+        if state.get(key, 0) > 0:
+            state[key] = max(0.0, state[key] - dt_ms)
+    if state.get("combo_ms", 0) <= 0:
+        state["combo"] = 0
 
     alive = []
     for p in state["particles"]:
@@ -361,9 +647,33 @@ def update_fx(state: dict, dt_ms: float) -> None:
             continue
         p["x"] += p["vx"] * dt
         p["y"] += p["vy"] * dt
-        p["vy"] += 180 * dt
+        p["vy"] += p.get("grav", 180) * dt
         alive.append(p)
     state["particles"] = alive
+
+    blasts = []
+    for b in state.get("blasts", []):
+        b["life"] -= dt
+        if b["life"] > 0:
+            blasts.append(b)
+    state["blasts"] = blasts
+
+    rings = []
+    for ring in state.get("rings", []):
+        ring["life"] -= dt
+        if ring["life"] <= 0:
+            continue
+        ring["r"] += ring.get("speed", 220) * dt
+        rings.append(ring)
+    state["rings"] = rings
+
+    streaks = []
+    for s in state.get("death_streaks", []):
+        s["life"] -= dt
+        if s["life"] <= 0:
+            continue
+        streaks.append(s)
+    state["death_streaks"] = streaks
 
     popups = []
     for pop in state["popups"]:
@@ -480,46 +790,52 @@ def draw_snake(
     screen: pygame.Surface,
     centers: list[tuple[float, float]],
     direction: tuple[int, int],
+    now_ms: int = 0,
+    sat: float = 0.55,
 ) -> None:
-    """Draw a continuous 2D snake: thick body ribbon, scales, head with eyes/tongue."""
+    """Draw a continuous 2D snake: rainbow ribbon, scales, head with eyes/tongue."""
     if not centers:
         return
 
-    body_width = CELL - 4
+    body_width = max(4, CELL - 4)
     radius = body_width // 2
 
     for i in range(len(centers) - 1):
         a, b = centers[i], centers[i + 1]
         if not _segments_adjacent(a, b):
             continue
-        pygame.draw.line(screen, COLOR_SNAKE_DARK, a, b, body_width + 2)
-        pygame.draw.line(screen, COLOR_SNAKE, a, b, body_width)
+        body, dark, _belly = _segment_hue_colors(i, now_ms, sat)
+        pygame.draw.line(screen, dark, a, b, body_width + 2)
+        pygame.draw.line(screen, body, a, b, body_width)
 
     for i, (cx, cy) in enumerate(reversed(centers[1:]), start=1):
         seg_i = len(centers) - i
         pos = (int(cx), int(cy))
-        pygame.draw.circle(screen, COLOR_SNAKE_DARK, pos, radius + 1)
-        pygame.draw.circle(screen, COLOR_SNAKE, pos, radius)
-        pygame.draw.circle(screen, COLOR_SNAKE_BELLY, pos, max(2, radius // 2))
+        body, dark, belly = _segment_hue_colors(seg_i, now_ms, sat)
+        pygame.draw.circle(screen, dark, pos, radius + 1)
+        pygame.draw.circle(screen, body, pos, radius)
+        pygame.draw.circle(screen, belly, pos, max(2, radius // 2))
         if seg_i % 2 == 0 and seg_i + 1 < len(centers) and _segments_adjacent(centers[seg_i], centers[seg_i - 1]):
             nx, ny = centers[seg_i - 1]
             ang = math.atan2(cy - ny, cx - nx)
             for side in (-1, 1):
                 ox = int(math.cos(ang + side * 0.9) * (radius - 2))
                 oy = int(math.sin(ang + side * 0.9) * (radius - 2))
-                pygame.draw.circle(screen, COLOR_SNAKE_DARK, (int(cx) + ox, int(cy) + oy), 2)
+                pygame.draw.circle(screen, dark, (int(cx) + ox, int(cy) + oy), 2)
 
     hx, hy = centers[0]
     dx, dy = direction
     head_r = radius + 2
+    body, dark, _belly = _segment_hue_colors(0, now_ms, min(1.0, sat + 0.1))
     glow = pygame.Surface((head_r * 6, head_r * 6), pygame.SRCALPHA)
-    pygame.draw.circle(glow, COLOR_HEAD_GLOW, (glow.get_width() // 2, glow.get_height() // 2), head_r + 8)
+    gr, gg, gb = body
+    pygame.draw.circle(glow, (gr, gg, gb, 90), (glow.get_width() // 2, glow.get_height() // 2), head_r + 8)
     screen.blit(glow, glow.get_rect(center=(int(hx), int(hy))))
-    pygame.draw.circle(screen, COLOR_SNAKE_DARK, (int(hx), int(hy)), head_r + 1)
-    pygame.draw.circle(screen, COLOR_HEAD, (int(hx), int(hy)), head_r)
+    pygame.draw.circle(screen, dark, (int(hx), int(hy)), head_r + 1)
+    pygame.draw.circle(screen, body, (int(hx), int(hy)), head_r)
     snout = pygame.Rect(0, 0, head_r * 2 + 4, head_r * 2 - 2)
     snout.center = (hx + dx * 3, hy + dy * 3)
-    pygame.draw.ellipse(screen, COLOR_HEAD, snout)
+    pygame.draw.ellipse(screen, body, snout)
 
     px, py = -dy, dx
     eye_dist = head_r * 0.45
@@ -558,7 +874,15 @@ def draw_snake(
 
 
 def _blit_centered(screen: pygame.Surface, surf: pygame.Surface, y: int) -> None:
-    screen.blit(surf, surf.get_rect(center=(WIDTH // 2, y)))
+    screen.blit(surf, surf.get_rect(center=(SCREEN_W // 2, y)))
+
+
+def draw_buttons(screen: pygame.Surface, font: pygame.font.Font, state: dict) -> None:
+    for _action, label, rect in ui_buttons(state):
+        pygame.draw.rect(screen, (8, 10, 30), rect, border_radius=8)
+        pygame.draw.rect(screen, COLOR_HUD_EDGE, rect, 2, border_radius=8)
+        text = font.render(label, True, COLOR_TEXT)
+        screen.blit(text, text.get_rect(center=rect.center))
 
 
 def draw_overlay_message(
@@ -568,17 +892,17 @@ def draw_overlay_message(
     title: str,
     lines: list[str],
 ) -> None:
-    overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    overlay = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
     overlay.fill(COLOR_OVERLAY)
     screen.blit(overlay, (0, 0))
-    _blit_centered(screen, title_font.render(title, True, COLOR_TITLE), HEIGHT // 2 - 40)
+    _blit_centered(screen, title_font.render(title, True, COLOR_TITLE), SCREEN_H // 2 - 50)
     for i, line in enumerate(lines):
-        _blit_centered(screen, font.render(line, True, COLOR_TEXT), HEIGHT // 2 + 10 + i * 28)
+        _blit_centered(screen, font.render(line, True, COLOR_TEXT), SCREEN_H // 2 - 8 + i * 26)
 
 
 def load_menu_background() -> pygame.Surface:
     image = pygame.image.load(str(MENU_BG_PATH)).convert()
-    return pygame.transform.smoothscale(image, (WIDTH, HEIGHT))
+    return pygame.transform.smoothscale(image, (SCREEN_W, SCREEN_H))
 
 
 def draw_menu(
@@ -587,43 +911,128 @@ def draw_menu(
     font: pygame.font.Font,
     menu_bg: pygame.Surface | None,
     muted: bool,
+    state: dict,
 ) -> None:
     if menu_bg is not None:
-        screen.blit(menu_bg, (0, 0))
-        veil = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        bg = pygame.transform.smoothscale(menu_bg, (SCREEN_W, SCREEN_H))
+        screen.blit(bg, (0, 0))
+        veil = pygame.Surface((SCREEN_W, SCREEN_H), pygame.SRCALPHA)
         veil.fill((0, 0, 20, 110))
         screen.blit(veil, (0, 0))
     else:
         screen.fill(COLOR_BG)
-        for x in range(0, WIDTH, CELL * 2):
-            pygame.draw.line(screen, COLOR_GRID, (x, 0), (x, HEIGHT))
-        for y in range(0, HEIGHT, CELL * 2):
-            pygame.draw.line(screen, COLOR_GRID, (0, y), (WIDTH, y))
+        for x in range(0, SCREEN_W, CELL * 2):
+            pygame.draw.line(screen, COLOR_GRID, (x, 0), (x, SCREEN_H))
+        for y in range(0, SCREEN_H, CELL * 2):
+            pygame.draw.line(screen, COLOR_GRID, (0, y), (SCREEN_W, y))
 
-    panel = pygame.Surface((440, 250), pygame.SRCALPHA)
+    panel_h = 280
+    panel = pygame.Surface((min(520, SCREEN_W - 40), panel_h), pygame.SRCALPHA)
     panel.fill((8, 10, 30, 170))
     pygame.draw.rect(panel, (0, 220, 255), panel.get_rect(), 2, border_radius=8)
-    screen.blit(panel, panel.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 20)))
+    screen.blit(panel, panel.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2 + 10)))
 
-    _blit_centered(screen, title_font.render("SNAKE", True, COLOR_TITLE), HEIGHT // 2 - 80)
-    mute_label = "on" if muted else "off"
+    _blit_centered(screen, title_font.render("SNAKE", True, COLOR_TITLE), SCREEN_H // 2 - 90)
     lines = [
-        "Enter / Space  —  Start",
-        "P / Esc        —  Pause",
-        f"F              —  Mute ({mute_label})",
+        "Swipe to steer  ·  tap buttons",
         "Walls wrap · die on self only",
-        "Q / Esc (menu) —  Quit",
+        "Keyboard still works on desktop",
     ]
     for i, line in enumerate(lines):
-        color = COLOR_TEXT if i == 0 else COLOR_MUTED
-        _blit_centered(screen, font.render(line, True, color), HEIGHT // 2 - 20 + i * 28)
+        _blit_centered(screen, font.render(line, True, COLOR_MUTED), SCREEN_H // 2 - 40 + i * 26)
+    draw_buttons(screen, font, state)
 
 
 def draw_particles(screen: pygame.Surface, particles: list[dict]) -> None:
     for p in particles:
         fade = max(0.0, min(1.0, p["life"] / p["max_life"]))
-        r = max(1, int(4 * fade))
+        kind = p.get("kind", "spark")
+        if kind == "streak":
+            length = 8 + 28 * (1.0 - fade)
+            ang = p.get("ang", 0.0)
+            x2 = p["x"] + math.cos(ang) * length
+            y2 = p["y"] + math.sin(ang) * length
+            pygame.draw.line(
+                screen,
+                p["color"],
+                (p["x"], p["y"]),
+                (x2, y2),
+                max(1, int(4 * fade)),
+            )
+            continue
+        if kind == "shard":
+            speed = math.hypot(p["vx"], p["vy"]) or 1.0
+            ux, uy = p["vx"] / speed, p["vy"] / speed
+            length = p.get("size", 8) * (0.6 + 0.8 * fade)
+            pygame.draw.line(
+                screen,
+                p["color"],
+                (p["x"] - ux * length, p["y"] - uy * length),
+                (p["x"] + ux * length, p["y"] + uy * length),
+                max(2, int(4 * fade)),
+            )
+            continue
+        r = max(1, int(p.get("size", 4) * fade))
         pygame.draw.circle(screen, p["color"], (int(p["x"]), int(p["y"])), r)
+
+
+def draw_blasts(screen: pygame.Surface, blasts: list[dict]) -> None:
+    for b in blasts:
+        t = 1.0 - max(0.0, min(1.0, b["life"] / b["max_life"]))
+        radius = max(4, int(CELL * (0.4 + 1.8 * t)))
+        alpha = int(200 * (1.0 - t))
+        blob = pygame.Surface((radius * 2 + 4, radius * 2 + 4), pygame.SRCALPHA)
+        cr, cg, cb = b["color"]
+        pygame.draw.circle(blob, (cr, cg, cb, alpha), (radius + 2, radius + 2), radius)
+        inner = max(2, radius // 2)
+        pygame.draw.circle(blob, (255, 255, 240, min(255, alpha + 40)), (radius + 2, radius + 2), inner)
+        screen.blit(blob, (int(b["x"]) - radius - 2, int(b["y"]) - radius - 2))
+
+
+def draw_rings(screen: pygame.Surface, rings: list[dict]) -> None:
+    for ring in rings:
+        fade = max(0.0, min(1.0, ring["life"] / ring["max_life"]))
+        width = max(2, int(5 * fade))
+        pygame.draw.circle(
+            screen,
+            ring["color"],
+            (int(ring["x"]), int(ring["y"])),
+            int(ring["r"]),
+            width,
+        )
+
+
+def draw_death_streaks(screen: pygame.Surface, streaks: list[dict]) -> None:
+    for s in streaks:
+        fade = max(0.0, min(1.0, s["life"] / s["max_life"]))
+        length = 18 + 40 * (1.0 - fade)
+        x2 = s["x"] + math.cos(s["ang"]) * length
+        y2 = s["y"] + math.sin(s["ang"]) * length
+        color = (255, 255, int(180 * fade))
+        pygame.draw.line(screen, color, (s["x"], s["y"]), (x2, y2), max(1, int(3 * fade)))
+
+
+def draw_hud(screen: pygame.Surface, font: pygame.font.Font, title_font: pygame.font.Font, state: dict) -> None:
+    bar = pygame.Surface((SCREEN_W, HUD_H), pygame.SRCALPHA)
+    bar.fill(COLOR_HUD)
+    pygame.draw.line(bar, COLOR_HUD_EDGE, (0, HUD_H - 1), (SCREEN_W, HUD_H - 1), 2)
+    screen.blit(bar, (0, 0))
+    mute = "MUTE" if state.get("muted") else ""
+    combo = state.get("combo", 0)
+    combo_txt = f"    x{combo}" if combo >= 2 else ""
+    label = f"Score: {state['score']}    Best: {state.get('high_score', 0)}{combo_txt}    {mute}"
+    screen.blit(font.render(label, True, COLOR_TEXT), (12, max(6, HUD_H // 2 - 10)))
+    if state["mode"] == PLAYING:
+        draw_buttons(screen, font, state)
+    banner_ms = state.get("combo_banner_ms", 0)
+    if combo >= 2 and banner_ms > 0:
+        t = banner_ms / COMBO_BANNER_MS
+        scale = 1.15 + 0.25 * math.sin((1.0 - t) * math.pi)
+        text = title_font.render(f"x{combo}", True, COLOR_TITLE)
+        w, h = text.get_size()
+        scaled = pygame.transform.smoothscale(text, (max(8, int(w * scale)), max(8, int(h * scale))))
+        scaled.set_alpha(int(255 * min(1.0, t * 2)))
+        screen.blit(scaled, scaled.get_rect(center=(SCREEN_W // 2, HUD_H + 36)))
 
 
 def draw_popups(screen: pygame.Surface, font: pygame.font.Font, popups: list[dict]) -> None:
@@ -632,16 +1041,6 @@ def draw_popups(screen: pygame.Surface, font: pygame.font.Font, popups: list[dic
         surf = font.render(pop["text"], True, COLOR_TITLE)
         surf.set_alpha(int(255 * fade))
         screen.blit(surf, surf.get_rect(center=(int(pop["x"]), int(pop["y"]))))
-
-
-def draw_hud(screen: pygame.Surface, font: pygame.font.Font, state: dict) -> None:
-    bar = pygame.Surface((WIDTH, 36), pygame.SRCALPHA)
-    bar.fill(COLOR_HUD)
-    pygame.draw.line(bar, COLOR_HUD_EDGE, (0, 35), (WIDTH, 35), 2)
-    screen.blit(bar, (0, 0))
-    mute = "MUTE" if state.get("muted") else ""
-    label = f"Score: {state['score']}    Best: {state.get('high_score', 0)}    {mute}"
-    screen.blit(font.render(label, True, COLOR_TEXT), (12, 7))
 
 
 def draw_playfield(target: pygame.Surface, state: dict, now_ms: int) -> None:
@@ -653,12 +1052,51 @@ def draw_playfield(target: pygame.Surface, state: dict, now_ms: int) -> None:
 
     pulse = math.sin(now_ms / 220.0)
     flash = state.get("fruit_flash_ms", 0) > 0
+    split = state.get("rgb_split_ms", 0) > 0 and state.get("rgb_split_cell")
+    if split:
+        cell = state["rgb_split_cell"]
+        ox, oy = 3, 0
+        # chromatic split of the fruit silhouette
+        ghost = pygame.Surface((CELL * 3, CELL * 3), pygame.SRCALPHA)
+        draw_food(ghost, (1, 1), state["fruit_kind"], pulse, False)
+        red = ghost.copy()
+        red.fill((255, 40, 40, 180), special_flags=pygame.BLEND_RGBA_MULT)
+        cyan = ghost.copy()
+        cyan.fill((40, 255, 255, 180), special_flags=pygame.BLEND_RGBA_MULT)
+        px, py = cell_center(*cell)
+        target.blit(red, (px - CELL * 1.5 - ox, py - CELL * 1.5))
+        target.blit(cyan, (px - CELL * 1.5 + ox, py - CELL * 1.5 + oy))
     draw_food(target, state["food"], state["fruit_kind"], pulse, flash)
 
+    sat = 0.5 + 0.45 * min(1.0, state.get("sat_boost_ms", 0) / SAT_BOOST_MS)
     alpha = 1.0 if state.get("dying") else state["step_accum"] / STEP_MS
     centers = interpolated_centers(state["prev_snake"], state["snake"], alpha)
-    draw_snake(target, centers, state["direction"])
+
+    snake_layer = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    draw_snake(snake_layer, centers, state["direction"], now_ms, sat)
+
+    trail = _ensure_trail(state)
+    fade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    fade.fill((0, 0, 0, 72))
+    trail.blit(fade, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
+    trail.blit(snake_layer, (0, 0))
+    target.blit(trail, (0, 0))
+    target.blit(snake_layer, (0, 0))
+
+    draw_blasts(target, state.get("blasts", []))
+    draw_rings(target, state.get("rings", []))
     draw_particles(target, state["particles"])
+    draw_death_streaks(target, state.get("death_streaks", []))
+
+    if state.get("dying"):
+        desat = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        desat.fill((20, 20, 30, 100))
+        target.blit(desat, (0, 0))
+
+    if state.get("screen_flash_ms", 0) > 0:
+        flash_s = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        flash_s.fill((255, 255, 255, 80))
+        target.blit(flash_s, (0, 0))
 
 
 def draw(
@@ -673,18 +1111,22 @@ def draw(
     now_ms = pygame.time.get_ticks()
 
     if mode == MENU:
-        draw_menu(screen, title_font, font, menu_bg, state.get("muted", False))
+        draw_menu(screen, title_font, font, menu_bg, state.get("muted", False), state)
         pygame.display.flip()
         return
 
     draw_playfield(playfield, state, now_ms)
     shake = state.get("shake", 0.0)
-    ox = int(random.uniform(-shake, shake)) if shake else 0
-    oy = int(random.uniform(-shake, shake)) if shake else 0
+    ox = OFFSET_X + (int(random.uniform(-shake, shake)) if shake else 0)
+    oy = OFFSET_Y + (int(random.uniform(-shake, shake)) if shake else 0)
     screen.fill(COLOR_BG)
     screen.blit(playfield, (ox, oy))
-    draw_popups(screen, font, state["popups"])
-    draw_hud(screen, font, state)
+    for pop in state["popups"]:
+        fade = max(0.0, min(1.0, pop["life"] / 0.7))
+        surf = font.render(pop["text"], True, COLOR_TITLE)
+        surf.set_alpha(int(255 * fade))
+        screen.blit(surf, surf.get_rect(center=(int(pop["x"]) + ox, int(pop["y"]) + oy)))
+    draw_hud(screen, font, title_font, state)
 
     if mode == PAUSED:
         draw_overlay_message(
@@ -692,35 +1134,38 @@ def draw(
             title_font,
             font,
             "Paused",
-            ["P / Esc / Space — Resume", "M — Menu", "F — Mute", "Q — Quit"],
+            ["Swipe still works after resume", "Back / Esc — Menu"],
         )
+        draw_buttons(screen, font, state)
     elif mode == GAME_OVER:
         draw_overlay_message(
             screen,
             title_font,
             font,
             "Game Over",
-            [
-                f"Score: {state['score']}    Best: {state.get('high_score', 0)}",
-                "R — Restart",
-                "M — Menu",
-            ],
+            [f"Score: {state['score']}    Best: {state.get('high_score', 0)}"],
         )
+        draw_buttons(screen, font, state)
 
     pygame.display.flip()
 
 
 def main() -> None:
     pygame.init()
+    pygame.display.set_caption("Snake")
+    if is_android():
+        info = pygame.display.Info()
+        screen = pygame.display.set_mode((info.current_w, info.current_h), pygame.FULLSCREEN)
+    else:
+        screen = pygame.display.set_mode((800, 600), pygame.RESIZABLE)
+    configure_layout(*screen.get_size())
     ensure_default_sfx()
     audio = Audio()
-    screen = pygame.display.set_mode((WIDTH, HEIGHT))
     playfield = pygame.Surface((WIDTH, HEIGHT))
-    pygame.display.set_caption("Snake")
     clock = pygame.time.Clock()
     font = pygame.font.SysFont("consolas", 22)
     title_font = pygame.font.SysFont("consolas", 48, bold=True)
-    menu_bg = load_menu_background() if MENU_BG_PATH.is_file() else None
+    menu_bg = pygame.image.load(str(MENU_BG_PATH)).convert() if MENU_BG_PATH.is_file() else None
 
     state = new_app_state(audio)
     running = True
@@ -731,6 +1176,10 @@ def main() -> None:
             if not handle_input(state, event):
                 running = False
                 break
+
+        if state.pop("needs_resize", False):
+            screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), pygame.RESIZABLE)
+            playfield = pygame.Surface((WIDTH, HEIGHT))
 
         update(state, dt_ms)
         draw(screen, playfield, font, title_font, state, menu_bg)
